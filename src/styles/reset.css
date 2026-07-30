@@ -22,6 +22,15 @@ html {
   scroll-behavior: auto;
 }
 
+/* The projects page is a self-contained full-viewport surface with nothing to
+   reveal by scrolling, so kill the elastic bounce that flashes the tan page
+   canvas behind it. Scoped to <html> only — `body` computes to its own scroll
+   container here (overflow-x: hidden), and containing overscroll on it would
+   break scroll chaining for the about page, which does scroll the document. */
+html:has(.subpage--projects) {
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   overflow-x: hidden;
@@ -45,6 +54,13 @@ body {
 body:has(.subpage--about),
 body:has(.subpage--about) #root {
   background: transparent;
+}
+
+/* The projects page paints its own deep purple, which is darker than the
+   slide-2 token. Match the page canvas to it so no tan edge can show through
+   above or below the 100dvh surface. */
+html:has(.subpage--projects) {
+  background: #0b0416;
 }
 
 html::-webkit-scrollbar,

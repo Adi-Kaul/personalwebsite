@@ -37,7 +37,7 @@ export default function Slide3About() {
             </h1>
           </button>
           <p className="slide__kicker slide__kicker--home">
-            Roles, projects, and the path that shaped my work.
+            Roles that have shaped my experience
           </p>
         </div>
       </div>
