@@ -1,481 +1,423 @@
-import { CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import gsap from "gsap";
-import { projects } from "../../data/projects";
+import { CSSProperties, useEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { projects, Project } from "../../data/projects";
 import LandingBackLink from "../../components/LandingBackLink";
-import PulseField from "../../components/PulseField";
 
-const TITLE_WORDS = ["My", "Projects"];
+/* ============================================================
+   Projects — archive-wall design.
+   Index screen: a fine-pixel purple mosaic, a full-viewport wall
+   of dimmed screenshots curved like the inside of a lens-shaped
+   room, and a typographic record index. Hovering a record lights
+   that project's shots up across the whole wall.
+   Case study: same backdrop, an info panel and a photo slider
+   (three iPhone frames per page for phone projects).
+   ============================================================ */
+
+/** Every project contributes at least this many wall tiles, cycling
+ * through its images if it has fewer, so a hover lights up shots all
+ * over the field. Lower this as real projects are added to keep the
+ * total density roughly constant. */
+const WALL_TILES_PER_PROJECT = 16;
+
+interface WallTile {
+  id: number;
+  src: string;
+  slug: string;
+  style: CSSProperties;
+}
+
+/** Fine-pixel mosaic: value noise (coarse random lattice, bilinear
+ * interp) + per-pixel jitter, quantized onto a purple ramp. ~4px cells
+ * so it reads as fine pixels rather than film grain. */
+function paintPixels(canvas: HTMLCanvasElement) {
+  const CELL = 4;
+  const RAMP = [
+    [8, 3, 17], [11, 4, 22], [13, 5, 26], [16, 7, 31],
+    [19, 9, 37], [23, 11, 45], [28, 14, 55], [36, 19, 70],
+    [46, 26, 88]
+  ];
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const cols = Math.ceil(window.innerWidth / CELL);
+  const rows = Math.ceil(window.innerHeight / CELL);
+  canvas.width = cols;
+  canvas.height = rows;
+
+  // coarse noise lattice for gentle light/dark patches
+  const GRIDX = 9;
+  const GRIDY = Math.max(2, Math.round((GRIDX * rows) / cols));
+  const gw = GRIDX + 2;
+  const gh = GRIDY + 2;
+  const lattice = Array.from({ length: gw * gh }, () => Math.random());
+  const val = (gx: number, gy: number) =>
+    lattice[Math.min(gh - 1, gy) * gw + Math.min(gw - 1, gx)];
+
+  const img = ctx.createImageData(cols, rows);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const fx = (x / cols) * GRIDX;
+      const fy = (y / rows) * GRIDY;
+      const gx = Math.floor(fx);
+      const gy = Math.floor(fy);
+      const tx = fx - gx;
+      const ty = fy - gy;
+      // bilinear interp of the lattice = smooth patches
+      const smooth =
+        val(gx, gy) * (1 - tx) * (1 - ty) +
+        val(gx + 1, gy) * tx * (1 - ty) +
+        val(gx, gy + 1) * (1 - tx) * ty +
+        val(gx + 1, gy + 1) * tx * ty;
+      // fine per-pixel jitter is what makes it pixely
+      const n = smooth * 0.62 + Math.random() * 0.38;
+      // bias dark, but gently — light cells show up as scattered spots
+      const idx = Math.min(RAMP.length - 1, Math.floor(Math.pow(n, 1.5) * RAMP.length));
+      const [r, g, b] = RAMP[idx];
+      const o = (y * cols + x) * 4;
+      img.data[o] = r;
+      img.data[o + 1] = g;
+      img.data[o + 2] = b;
+      img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/** The wall: every project's shots dealt round-robin onto a brickwork
+ * grid that tiles the viewport inside a safe inset. Each tile is sized
+ * to fit entirely within its own cell (aspect-ratio aware) and jittered
+ * only within the leftover slack — disjoint cells mean photos can never
+ * overlap or be clipped by the screen edges. Tiles near the left/right
+ * edges yaw toward the center for the lens-room curvature. */
+function buildWallTiles(): WallTile[] {
+  const queues = projects.map((p) => {
+    const imgs = p.images ?? [];
+    if (imgs.length === 0) return [];
+    const count = Math.max(WALL_TILES_PER_PROJECT, imgs.length);
+    return Array.from({ length: count }, (_, i) => ({
+      src: imgs[i % imgs.length],
+      slug: p.slug,
+      phone: p.media === "phone"
+    }));
+  });
+  // deal round-robin: A B C D A B C D ... so a project's tiles are
+  // spaced a full cycle apart everywhere in the grid
+  const deck: Array<{ src: string; slug: string; phone: boolean }> = [];
+  for (let dealt = true; dealt; ) {
+    dealt = false;
+    for (const q of queues) {
+      const it = q.shift();
+      if (it) {
+        deck.push(it);
+        dealt = true;
+      }
+    }
+  }
+  if (deck.length === 0) return [];
+
+  const N = deck.length;
+  const aspect = window.innerWidth / window.innerHeight;
+  // Inset from the viewport edges so no tile is ever clipped. PADY covers
+  // the worst vertical case: a tile flush to its cell top, breathing
+  // upward, enlarged by the edge curvature and the hover lift at once.
+  const PADX = 2.5;
+  const PADY = 3.2;
+  const effW = 100 - 2 * PADX;
+  const effH = 100 - 2 * PADY;
+
+  // Fix the row count first, then spread ALL N tiles across those rows so
+  // every course is full — no orphan near-empty last row (which used to
+  // strand a single tile in the bottom-left corner and squash the rest of
+  // the field upward). Widths differing by one between neighboring rows
+  // keeps the brickwork stagger.
+  const rows = Math.max(2, Math.round(Math.sqrt(N / aspect)));
+  const base = Math.floor(N / rows);
+  let rem = N - base * rows;
+  const rowSpec: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    const extra = rem > 0 && (r % 2 === 0 || rem >= rows - r) ? 1 : 0;
+    rowSpec.push(base + extra);
+    rem -= extra;
+  }
+  const cellH = effH / rows;
+
+  const FILL = 0.86; // reserves a visual gutter inside each cell
+  const vw2vh = window.innerWidth / window.innerHeight;
+  const tiles: WallTile[] = [];
+  let i = 0;
+  rowSpec.forEach((rowCols, r) => {
+    const cellW = effW / rowCols;
+    for (let c = 0; c < rowCols && i < N; c++, i++) {
+      const it = deck[i];
+      const cellX = PADX + c * cellW;
+      const cellY = PADY + r * cellH;
+
+      const ar = it.phone ? 2.16 : 0.64; // height/width of the artwork
+      const wMax = Math.min(cellW * FILL, (cellH * FILL) / (vw2vh * ar));
+      const w = wMax * (0.82 + Math.random() * 0.18);
+      const h = w * vw2vh * ar;
+      const x = cellX + Math.random() * (cellW - w);
+      const y = cellY + Math.random() * (cellH - h);
+
+      // Lens-room curvature: flat through the middle, tiles progressively
+      // yaw toward the center and ease closer near the left/right edges.
+      const t = Math.max(-1, Math.min(1, (x + w / 2 - 50) / 50));
+      const ry = -(t * Math.abs(t)) * 28;
+      const tz = Math.pow(Math.abs(t), 3) * 87;
+
+      tiles.push({
+        id: i,
+        src: it.src,
+        slug: it.slug,
+        style: {
+          "--x": `${x}vw`,
+          "--y": `${y}vh`,
+          "--w": `${w}vw`,
+          "--ry": `${ry.toFixed(2)}deg`,
+          "--tz": `${tz.toFixed(1)}px`,
+          "--dur": `${9 + (i % 5) * 2.4}s`
+        } as CSSProperties
+      });
+    }
+  });
+  return tiles;
+}
 
 export default function ProjectsPage() {
   const reducedMotion = useReducedMotion();
-  const showcaseRef = useRef<HTMLElement>(null);
-  // The preview waits for the title/list intro on first load only; hover
-  // swaps afterwards keep their snappy 0.18s crossfade.
-  const introDelay = useRef(0.55);
-  useEffect(() => {
-    introDelay.current = 0;
-  }, []);
+  const pixelsRef = useRef<HTMLCanvasElement | null>(null);
+  const [tiles, setTiles] = useState<WallTile[]>([]);
+  const [focusSlug, setFocusSlug] = useState<string | null>(null);
+  const [openSlug, setOpenSlug] = useState<string | null>(null);
+  const [sliderPage, setSliderPage] = useState(0);
 
-  // Entrance choreography: the title words rise out of their masks, the index
-  // rule draws itself, then the project titles stagger in.
-  useLayoutEffect(() => {
-    if (reducedMotion) return undefined;
-
-    const ctx = gsap.context(() => {
-      gsap.from(".projects-title__word", {
-        yPercent: 118,
-        duration: 0.95,
-        ease: "power4.out",
-        stagger: 0.12,
-        delay: 0.08
-      });
-      gsap.from(".project-index__rule", {
-        scaleX: 0,
-        transformOrigin: "left center",
-        duration: 0.9,
-        ease: "power3.out",
-        delay: 0.28
-      });
-      gsap.from(".project-index__row", {
-        opacity: 0,
-        y: 18,
-        duration: 0.6,
-        ease: "power3.out",
-        stagger: 0.07,
-        delay: 0.36
-      });
-    }, showcaseRef);
-
-    return () => ctx.revert();
-  }, [reducedMotion]);
-  const [activeSlug, setActiveSlug] = useState(projects[0]?.slug ?? "");
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [phonesPerView, setPhonesPerView] = useState(3);
-  const [phonePage, setPhonePage] = useState(0);
-  const activeProject = projects.find((project) => project.slug === activeSlug) ?? projects[0] ?? null;
-  const activeImages = activeProject?.images ?? [];
-  const activeImage = activeImages[activeImageIndex] ?? activeImages[0];
-  const isPhoneCarousel = activeProject?.media === "phone" && activeImages.length > 0;
-  const isMonitorCarousel = activeProject?.media === "monitor" && activeImages.length > 0;
-  const phonePageCount = Math.max(1, Math.ceil(activeImages.length / phonesPerView));
-  const visiblePhoneStart = phonePage * phonesPerView;
-  const visiblePhones = activeImages.slice(visiblePhoneStart, visiblePhoneStart + phonesPerView);
+  const openProject = projects.find((p) => p.slug === openSlug) ?? null;
 
   useEffect(() => {
     document.body.dataset.slide = "1";
   }, []);
 
+  // Backdrop + wall are derived from the real viewport; rebuild on resize
+  // so cell shapes, tile sizes, and curvature stay correct on any monitor.
   useEffect(() => {
-    setActiveImageIndex(0);
-    setIsFullscreen(false);
-    setPhonePage(0);
-  }, [activeSlug]);
-
-  // How many phones fit side-by-side: 3 on desktop, 2 on tablets, 1 on phones.
-  useEffect(() => {
-    function computePerView() {
-      const width = window.innerWidth;
-      if (width < 540) return 1;
-      if (width < 960) return 2;
-      return 3;
+    function build() {
+      if (pixelsRef.current) paintPixels(pixelsRef.current);
+      setTiles(buildWallTiles());
     }
-
-    function handleResize() {
-      setPhonesPerView(computePerView());
+    build();
+    let timer: number;
+    function onResize() {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(build, 180);
     }
-
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.clearTimeout(timer);
+    };
   }, []);
 
-  // Keep the current page valid when the visible count changes.
   useEffect(() => {
-    setPhonePage((page) => Math.min(page, phonePageCount - 1));
-  }, [phonePageCount]);
+    setSliderPage(0);
+  }, [openSlug]);
 
-  function showPreviousImage() {
-    setActiveImageIndex((index) => (index - 1 + activeImages.length) % activeImages.length);
-  }
-
-  function showNextImage() {
-    setActiveImageIndex((index) => (index + 1) % activeImages.length);
-  }
-
-  function showPreviousPhones() {
-    setPhonePage((page) => (page - 1 + phonePageCount) % phonePageCount);
-  }
-
-  function showNextPhones() {
-    setPhonePage((page) => (page + 1) % phonePageCount);
-  }
-
-  function openPhoneFullscreen(imageIndex: number) {
-    setActiveImageIndex(imageIndex);
-    setIsFullscreen(true);
-  }
-
+  // Study keyboard: Esc closes, arrows page the slider.
   useEffect(() => {
-    if (!isFullscreen) return;
+    if (!openProject) return;
+    const isPhone = openProject.media === "phone";
+    const per = isPhone ? 3 : 1;
+    const pageCount = Math.max(1, Math.ceil((openProject.images?.length ?? 0) / per));
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setIsFullscreen(false);
-      if (event.key === "ArrowLeft") showPreviousImage();
-      if (event.key === "ArrowRight") showNextImage();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpenSlug(null);
+      if (event.key === "ArrowLeft") setSliderPage((p) => (p - 1 + pageCount) % pageCount);
+      if (event.key === "ArrowRight") setSliderPage((p) => (p + 1) % pageCount);
     }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openProject]);
 
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isFullscreen, activeImages.length]);
+  const isPhoneStudy = openProject?.media === "phone";
+  const perPage = isPhoneStudy ? 3 : 1;
+  const studyImages = openProject?.images ?? [];
+  const pageCount = Math.max(1, Math.ceil(studyImages.length / perPage));
+  const sliderPages = Array.from({ length: pageCount }, (_, pg) =>
+    studyImages.slice(pg * perPage, pg * perPage + perPage)
+  );
 
   return (
     <motion.main
-      animate={{ opacity: 1, y: 0 }}
-      className="subpage subpage--projects"
-      exit={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 0 }}
-      initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 24 }}
+      animate={{ opacity: 1 }}
+      className={`subpage subpage--projects${openProject ? " pj--open" : ""}`}
+      data-focus={focusSlug ?? undefined}
+      exit={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
+      initial={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
       transition={{ duration: reducedMotion ? 0 : 0.24, ease: "easeOut" }}
     >
-      <PulseField />
-      <LandingBackLink slideIndex={1} />
-      <section className="projects-showcase" aria-label="My projects" ref={showcaseRef}>
-        <div className="projects-showcase__list">
-          <h1 className="projects-title" aria-label="My Projects">
-            {TITLE_WORDS.map((word) => (
-              <span className="projects-title__mask" key={word} aria-hidden="true">
-                <span className="projects-title__word">{word}</span>
+      <canvas className="pj-pixels" ref={pixelsRef} aria-hidden="true" />
+
+      <div className="pj-wall" aria-hidden="true">
+        {tiles.map((tile) => (
+          <img
+            alt=""
+            className={`pj-wall__img${tile.slug === focusSlug ? " is-hot" : ""}`}
+            key={tile.id}
+            loading="lazy"
+            src={tile.src}
+            style={tile.style}
+          />
+        ))}
+      </div>
+
+      <div className="pj-haze" aria-hidden="true" />
+
+      {!openProject && <LandingBackLink slideIndex={1} />}
+
+      <div className="pj-page">
+        <header className="pj-masthead">
+          <h1>My Projects</h1>
+          <span>Index / {String(projects.length).padStart(2, "0")}</span>
+        </header>
+
+        <div className="pj-index">
+          {projects.map((project, index) => (
+            <button
+              className="pj-row"
+              key={project.slug}
+              onClick={() => setOpenSlug(project.slug)}
+              onMouseEnter={() => setFocusSlug(project.slug)}
+              onMouseLeave={() => setFocusSlug(null)}
+              type="button"
+            >
+              <span className="pj-row__num">{String(index + 1).padStart(2, "0")}</span>
+              <span className="pj-row__main">
+                <span className="pj-row__name">{project.name}</span>
+                <span className="pj-row__tag">{project.tagline}</span>
               </span>
-            ))}
-          </h1>
-          <div className="project-index">
-            <span className="project-index__rule" aria-hidden="true" />
-            {projects.map((project) => (
-              <div className="project-index__row" key={project.slug}>
-                <button
-                  type="button"
-                  aria-pressed={project.slug === activeProject?.slug ? "true" : "false"}
-                  className="project-index__item"
-                  onClick={() => setActiveSlug(project.slug)}
-                >
-                  <span aria-hidden="true" />
-                  <strong>{project.name}</strong>
-                </button>
-              </div>
+              <span className="pj-row__meta">
+                <span>{project.year}</span>
+                <span>{project.language.split(" / ").join(" · ")}</span>
+                {project.status ? <span className="pj-row__status">{project.status}</span> : null}
+                <em className="pj-row__open">Open -&gt;</em>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {openProject ? (
+        <StudyScreen
+          onClose={() => setOpenSlug(null)}
+          onOpen={setOpenSlug}
+          onPage={setSliderPage}
+          page={sliderPage}
+          pageCount={pageCount}
+          pages={sliderPages}
+          project={openProject}
+        />
+      ) : null}
+    </motion.main>
+  );
+}
+
+function StudyScreen({
+  project,
+  pages,
+  page,
+  pageCount,
+  onPage,
+  onOpen,
+  onClose
+}: {
+  project: Project;
+  pages: string[][];
+  page: number;
+  pageCount: number;
+  onPage: (page: number) => void;
+  onOpen: (slug: string) => void;
+  onClose: () => void;
+}) {
+  const isPhone = project.media === "phone";
+
+  return (
+    <section aria-label={`${project.name} case study`} className="pj-study">
+      <button className="pj-study__close" onClick={onClose} type="button">
+        &lt;- My Projects
+      </button>
+
+      {/* key remounts on project switch so the fade replays over the
+          constant backdrop */}
+      <div className="pj-study__inner" key={project.slug}>
+        <div className="pj-study__info">
+          <h2>{project.name}</h2>
+          <p className="pj-study__kicker">{project.tagline}</p>
+          <p className="pj-study__desc">{project.description}</p>
+          <div aria-label={`${project.name} tech stack`} className="pj-study__pills">
+            {project.topics.map((topic) => (
+              <span key={topic}>{topic}</span>
             ))}
           </div>
+          <nav aria-label="Other projects" className="pj-study__nav">
+            {projects
+              .filter((other) => other.slug !== project.slug)
+              .map((other) => (
+                <button key={other.slug} onClick={() => onOpen(other.slug)} type="button">
+                  {other.name} -&gt;
+                </button>
+              ))}
+          </nav>
         </div>
 
-        <AnimatePresence mode="wait">
-          {activeProject ? (
-            <motion.aside
-              animate={{ opacity: 1 }}
-              className="project-preview"
-              exit={
-                reducedMotion
-                  ? { opacity: 1 }
-                  : { opacity: 0, transition: { duration: 0.12, delay: 0, ease: "easeOut" } }
-              }
-              initial={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
-              key={activeProject.slug}
-              transition={{
-                duration: reducedMotion ? 0 : introDelay.current ? 0.45 : 0.18,
-                delay: reducedMotion ? 0 : introDelay.current,
-                ease: "easeOut"
-              }}
-            >
-              {isMonitorCarousel ? (
-                <div
-                  className="project-preview__media project-preview__media--monitor"
-                  aria-label={`Preview screens for ${activeProject.name}`}
-                  aria-roledescription="carousel"
-                >
-                  <button
-                    type="button"
-                    className="phone-carousel__arrow phone-carousel__arrow--prev"
-                    onClick={showPreviousImage}
-                    aria-label={`Previous ${activeProject.name} screenshot`}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M14.5 5.5L8 12l6.5 6.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-
-                  <div className="monitor-carousel__viewport">
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        className="monitor-frame-wrapper"
-                        key={activeImageIndex}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
-                        initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 12 }}
-                        transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
-                      >
-                        <button
-                          type="button"
-                          className="monitor-frame"
-                          onClick={() => setIsFullscreen(true)}
-                          aria-label={`View ${activeProject.name} screenshot ${activeImageIndex + 1} fullscreen`}
-                        >
-                          <span className="monitor-frame__led" aria-hidden="true" />
-                          <img
-                            alt={`${activeProject.name} screenshot ${activeImageIndex + 1}`}
-                            className="monitor-frame__screen"
-                            height="1080"
-                            loading="lazy"
-                            src={activeImage}
-                            width="1920"
-                          />
-                        </button>
-                        <div className="monitor-frame__neck" aria-hidden="true" />
-                        <div className="monitor-frame__base" aria-hidden="true" />
-                      </motion.div>
-                    </AnimatePresence>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="phone-carousel__arrow phone-carousel__arrow--next"
-                    onClick={showNextImage}
-                    aria-label={`Next ${activeProject.name} screenshot`}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M9.5 5.5L16 12l-6.5 6.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-
-                  <span className="phone-carousel__counter" aria-hidden="true">
-                    {activeImageIndex + 1}/{activeImages.length}
-                  </span>
-                </div>
-              ) : isPhoneCarousel ? (
-                <div
-                  className="project-preview__media project-preview__media--phones"
-                  aria-label={`Preview screens for ${activeProject.name}`}
-                  aria-roledescription="carousel"
-                  style={{ ["--phones-per-view" as string]: phonesPerView } as CSSProperties}
-                >
-                  <button
-                    type="button"
-                    className="phone-carousel__arrow phone-carousel__arrow--prev"
-                    onClick={showPreviousPhones}
-                    aria-label={`Previous ${activeProject.name} screens`}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M14.5 5.5L8 12l6.5 6.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-
-                  <div className="phone-carousel__viewport">
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        className="phone-carousel__page"
-                        key={phonePage}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
-                        initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 12 }}
-                        transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
-                      >
-                        {visiblePhones.map((src, index) => {
-                          const imageIndex = visiblePhoneStart + index;
-                          return (
-                            <button
-                              type="button"
-                              className="phone-frame"
-                              key={src}
-                              onClick={() => openPhoneFullscreen(imageIndex)}
-                              aria-label={`View ${activeProject.name} screen ${imageIndex + 1} fullscreen`}
-                            >
-                              <span className="phone-frame__island" aria-hidden="true" />
-                              <img
-                                alt={`${activeProject.name} screen ${imageIndex + 1}`}
-                                className="phone-frame__screen"
-                                height="2556"
-                                loading="lazy"
-                                src={src}
-                                width="1179"
-                              />
-                            </button>
-                          );
-                        })}
-                      </motion.div>
-                    </AnimatePresence>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="phone-carousel__arrow phone-carousel__arrow--next"
-                    onClick={showNextPhones}
-                    aria-label={`Next ${activeProject.name} screens`}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M9.5 5.5L16 12l-6.5 6.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
-
-                  <span className="phone-carousel__counter" aria-hidden="true">
-                    {phonePage + 1}/{phonePageCount}
-                  </span>
-                </div>
-              ) : activeImages.length > 0 && activeImage ? (
-                <div
-                  className="project-preview__media project-preview__media--carousel"
-                  aria-label={`Preview images for ${activeProject.name}`}
-                >
-                  <div className="project-preview__image project-preview__image--carousel">
-                    <img
-                      alt={`${activeProject.name} screenshot ${activeImageIndex + 1}`}
-                      className="project-preview__photo"
-                      height="900"
-                      loading="lazy"
-                      src={activeImage}
-                      width="1600"
-                    />
-                    <button
-                      type="button"
-                      className="project-preview__carousel-fullscreen"
-                      onClick={() => setIsFullscreen(true)}
-                      aria-label={`View ${activeProject.name} screenshots fullscreen`}
-                    >
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                        <path
-                          d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="square"
-                        />
-                      </svg>
-                    </button>
-                    <div className="project-preview__carousel-controls">
-                      <button type="button" onClick={showPreviousImage} aria-label={`Previous ${activeProject.name} screenshot`}>
-                        Prev
-                      </button>
-                      <span>
-                        {activeImageIndex + 1}/{activeImages.length}
-                      </span>
-                      <button type="button" onClick={showNextImage} aria-label={`Next ${activeProject.name} screenshot`}>
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="project-preview__media" aria-label={`Preview images for ${activeProject.name}`}>
-                  <div className="project-preview__image project-preview__image--primary" />
-                  <div className="project-preview__stack">
-                    <div className="project-preview__image project-preview__image--secondary" />
-                    <div className="project-preview__image project-preview__image--tertiary" />
-                  </div>
-                </div>
-              )}
-              <div className="project-preview__body">
-                <p className="project-preview__meta">{activeProject.tagline}</p>
-                <div className="project-preview__heading">
-                  <h2>
-                    {activeProject.name}
-                    {activeProject.status ? (
-                      <span className="project-preview__status">({activeProject.status})</span>
-                    ) : null}
-                  </h2>
-                  {activeProject.isPrivate ? (
-                    <span className="project-preview__github project-preview__github--private">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <rect x="5" y="11" width="14" height="9" stroke="currentColor" strokeWidth="1.8" />
-                        <path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="1.8" />
-                      </svg>
-                      Private Repo
-                    </span>
-                  ) : activeProject.githubUrl ? (
-                    <a
-                      className="project-preview__github"
-                      href={activeProject.githubUrl}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      GitHub
-                    </a>
-                  ) : null}
-                </div>
-                <p>{activeProject.description}</p>
-                <div className="project-preview__topics" aria-label={`${activeProject.name} tech stack`}>
-                  {activeProject.topics.map((topic) => (
-                    <span className="tag-pill" key={topic}>
-                      {topic}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </motion.aside>
-          ) : null}
-        </AnimatePresence>
-      </section>
-
-      <AnimatePresence>
-        {isFullscreen && activeImage ? (
-          <motion.div
-            className="project-lightbox"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`${activeProject?.name ?? "Project"} screenshots`}
-            onClick={() => setIsFullscreen(false)}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            initial={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
-            transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
+        <div
+          aria-label={`${project.name} screenshots`}
+          aria-roledescription="carousel"
+          className="pj-slider"
+        >
+          <button
+            aria-label="Previous"
+            className="pj-slider__arrow"
+            onClick={() => onPage((page - 1 + pageCount) % pageCount)}
+            type="button"
           >
-            <button
-              type="button"
-              className="project-lightbox__close"
-              onClick={() => setIsFullscreen(false)}
-              aria-label="Exit fullscreen"
-            >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
-              </svg>
-            </button>
+            <svg fill="none" height="19" viewBox="0 0 24 24" width="19" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3.1" />
+            </svg>
+          </button>
 
-            <button
-              type="button"
-              className="project-lightbox__arrow project-lightbox__arrow--prev"
-              onClick={(event) => {
-                event.stopPropagation();
-                showPreviousImage();
-              }}
-              aria-label="Previous screenshot"
-            >
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
-              </svg>
-            </button>
+          <div className="pj-slider__stage">
+            {pages.map((shots, pg) => (
+              <div
+                className={`pj-slider__page${isPhone ? " pj-slider__page--phones" : ""}${pg === page ? " is-on" : ""}`}
+                key={pg}
+              >
+                {shots.map((src, k) =>
+                  isPhone ? (
+                    <span className="pj-phone" key={src}>
+                      <img alt={`${project.name} screen ${pg * 3 + k + 1}`} src={src} />
+                    </span>
+                  ) : (
+                    <img alt={`${project.name} screenshot ${pg + 1}`} key={src} src={src} />
+                  )
+                )}
+              </div>
+            ))}
+            <span aria-hidden="true" className="pj-slider__counter">
+              {page + 1} / {pageCount}
+            </span>
+          </div>
 
-            <figure className="project-lightbox__stage" onClick={(event) => event.stopPropagation()}>
-              <img
-                alt={`${activeProject?.name ?? "Project"} screenshot ${activeImageIndex + 1}`}
-                className="project-lightbox__image"
-                src={activeImage}
-              />
-              <figcaption className="project-lightbox__counter">
-                {activeImageIndex + 1}/{activeImages.length}
-              </figcaption>
-            </figure>
-
-            <button
-              type="button"
-              className="project-lightbox__arrow project-lightbox__arrow--next"
-              onClick={(event) => {
-                event.stopPropagation();
-                showNextImage();
-              }}
-              aria-label="Next screenshot"
-            >
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
-              </svg>
-            </button>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </motion.main>
+          <button
+            aria-label="Next"
+            className="pj-slider__arrow"
+            onClick={() => onPage((page + 1) % pageCount)}
+            type="button"
+          >
+            <svg fill="none" height="19" viewBox="0 0 24 24" width="19" aria-hidden="true">
+              <path d="M9 5l7 7-7 7" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3.1" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }

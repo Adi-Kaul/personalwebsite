@@ -18,6 +18,8 @@ export interface Project {
   name: string;
   /** Very succinct statement of what the software is, shown above the title. */
   tagline: string;
+  /** Year shown in the index's right-hand meta column. */
+  year: string;
   description: string;
   language: string;
   languageColor: string;
@@ -43,6 +45,7 @@ export const projects: Project[] = [
     slug: "step-ai",
     name: "Step.ai",
     tagline: "AI agent for the job search",
+    year: "2025",
     description: "An AI career-search agent that turns a user's resume, goals, job list, and networking contacts into ranked opportunities and prioritized next steps. Step.ai parses resume PDFs with a Llama-backed JSON extractor, generates Cohere embeddings through Oracle Generative AI, stores career data in an Oracle AI-enabled database, and uses semantic matching plus pacing logic to recommend applications, outreach, follow-ups, and insights in real time.",
     language: "Next.js / Oracle 23ai / AI Agents",
     languageColor: "#3178c6",
@@ -91,6 +94,7 @@ The main agent loop collects user data, generates missing embeddings, ranks jobs
     slug: "scopeplus",
     name: "ScopePlus",
     tagline: "Gradescope feedback generator and AI tutor",
+    year: "2025",
     description: "An AI-powered Gradescope companion that uses a Chrome extension to scan assignments and generate targeted feedback, paired with a React/Firebase dashboard for reviewing submissions, asking tutor-style questions, and turning feedback into guided study support.",
     language: "React Dashboard / Chrome Extension",
     languageColor: "#f1e05a",
@@ -129,6 +133,7 @@ The Chrome extension connects directly to Gradescope assignment pages, scans ass
     status: "Mid Development",
     isPrivate: true,
     tagline: "Campus nightlife, mapped and managed",
+    year: "2025",
     description: "A campus social app that makes University of Michigan nightlife easier to keep up with. Members get a live map of parties around campus, a friends system, stories and memories, a feed, and a personal QR code that gets them in the door, while fraternities create and post events, manage rosters, scan guests in, and see how a party actually turned out. It runs on Firebase for auth and data, with email and OTP verification and Riverpod handling app state.",
     language: "Flutter / Firebase / Mapbox",
     languageColor: "#00B4AB",
@@ -167,6 +172,7 @@ Authentication runs through Firebase with email/OTP verification and a multi-ste
     slug: "personalwebsite",
     name: "Personal Website",
     tagline: "The site you're looking at right now",
+    year: "2025",
     description: "Yes, this one. Built to feel like me: clean, direct, and a little unconventional. A horizontal carousel of slides instead of a scrolling page, animated routing between sections, and a design that tries to say something without saying too much. Built with React, TypeScript, Framer Motion, and Three.js.",
     language: "TypeScript / React / Framer Motion",
     languageColor: "#3178c6",
