@@ -18,7 +18,15 @@
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  background: linear-gradient(180deg, #052337 0%, #0a4f6e 52%, #0f6d72 100%);
+  /* base matches the silk canvas's own bg so there's no flash before it paints */
+  background: #052337;
+}
+
+/* The landing's silk gradient, reused here for an identical palette. */
+.ab-silk {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
 }
 
 .ab-orb {
@@ -27,12 +35,13 @@
   will-change: transform;
 }
 
+/* Cool orbs pulled onto the landing's blue ramp (#0f5a82 / #1ea5c8). */
 .ab-orb--1 {
   top: -18%;
   left: -12%;
   width: 62vw;
   height: 62vw;
-  background: radial-gradient(circle, rgba(15, 90, 130, 0.55) 0%, rgba(15, 90, 130, 0) 68%);
+  background: radial-gradient(circle, rgba(20, 130, 170, 0.42) 0%, rgba(20, 130, 170, 0) 68%);
 }
 
 .ab-orb--2 {
@@ -40,7 +49,7 @@
   bottom: -22%;
   width: 70vw;
   height: 70vw;
-  background: radial-gradient(circle, rgba(90, 222, 185, 0.18) 0%, rgba(90, 222, 185, 0) 66%);
+  background: radial-gradient(circle, rgba(60, 195, 220, 0.2) 0%, rgba(60, 195, 220, 0) 66%);
 }
 
 .ab-orb--3 {
@@ -48,7 +57,26 @@
   left: 30%;
   width: 54vw;
   height: 54vw;
-  background: radial-gradient(circle, rgba(8, 52, 92, 0.6) 0%, rgba(8, 52, 92, 0) 70%);
+  background: radial-gradient(circle, rgba(8, 55, 85, 0.55) 0%, rgba(8, 55, 85, 0) 70%);
+}
+
+/* Warm tints: soft amber light drifting through the cool field. */
+.ab-orb--warm-1 {
+  top: -6%;
+  right: 4%;
+  width: 52vw;
+  height: 52vw;
+  background: radial-gradient(circle, rgba(239, 174, 55, 0.16) 0%, rgba(239, 174, 55, 0) 65%);
+  mix-blend-mode: screen;
+}
+
+.ab-orb--warm-2 {
+  bottom: 6%;
+  left: 8%;
+  width: 44vw;
+  height: 44vw;
+  background: radial-gradient(circle, rgba(255, 211, 166, 0.13) 0%, rgba(255, 211, 166, 0) 68%);
+  mix-blend-mode: screen;
 }
 
 .ab-contour {
@@ -68,7 +96,7 @@
 .ab-grain {
   position: absolute;
   inset: 0;
-  opacity: 0.16;
+  opacity: 0.3;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 200px 200px;
@@ -297,8 +325,12 @@
   top: 0;
   left: 0;
   width: 100%;
-  height: 1px;
-  background: rgba(var(--current-slide-fg-rgb), 0.32);
+  height: 3px;
+  /* fractal noise blended into the bar so the rule reads grainy, not flat */
+  background-color: rgba(var(--current-slide-fg-rgb), 0.38);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+  background-blend-mode: multiply;
   transform-origin: left center;
 }
 
@@ -335,8 +367,11 @@
   bottom: 0;
   left: 0;
   width: 100%;
-  height: 1px;
-  background: rgba(var(--current-slide-fg-rgb), 0.32);
+  height: 3px;
+  background-color: rgba(var(--current-slide-fg-rgb), 0.38);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+  background-blend-mode: multiply;
 }
 
 /* ---------- Other Interests ---------- */

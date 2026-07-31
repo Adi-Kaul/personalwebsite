@@ -188,6 +188,10 @@ export default function ProjectsPage() {
   const pixelsRef = useRef<HTMLCanvasElement | null>(null);
   const [tiles, setTiles] = useState<WallTile[]>([]);
   const [focusSlug, setFocusSlug] = useState<string | null>(null);
+  // Hover effects stay disarmed until the mouse actually moves, so a cursor
+  // that happens to be parked over a row when the page opens (e.g. right
+  // where the "Projects" button was clicked) doesn't preselect anything.
+  const [armed, setArmed] = useState(false);
   const [openSlug, setOpenSlug] = useState<string | null>(null);
   const [sliderPage, setSliderPage] = useState(0);
 
@@ -195,6 +199,14 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     document.body.dataset.slide = "1";
+  }, []);
+
+  useEffect(() => {
+    function arm() {
+      setArmed(true);
+    }
+    window.addEventListener("mousemove", arm, { once: true });
+    return () => window.removeEventListener("mousemove", arm);
   }, []);
 
   // Backdrop + wall are derived from the real viewport; rebuild on resize
@@ -248,7 +260,7 @@ export default function ProjectsPage() {
   return (
     <motion.main
       animate={{ opacity: 1 }}
-      className={`subpage subpage--projects${openProject ? " pj--open" : ""}`}
+      className={`subpage subpage--projects${openProject ? " pj--open" : ""}${armed ? " pj--armed" : ""}`}
       data-focus={focusSlug ?? undefined}
       exit={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
       initial={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
@@ -276,7 +288,6 @@ export default function ProjectsPage() {
       <div className="pj-page">
         <header className="pj-masthead">
           <h1>My Projects</h1>
-          <span>Index / {String(projects.length).padStart(2, "0")}</span>
         </header>
 
         <div className="pj-index">
@@ -285,7 +296,7 @@ export default function ProjectsPage() {
               className="pj-row"
               key={project.slug}
               onClick={() => setOpenSlug(project.slug)}
-              onMouseEnter={() => setFocusSlug(project.slug)}
+              onMouseMove={() => setFocusSlug(project.slug)}
               onMouseLeave={() => setFocusSlug(null)}
               type="button"
             >

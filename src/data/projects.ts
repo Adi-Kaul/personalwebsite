@@ -173,7 +173,7 @@ Authentication runs through Firebase with email/OTP verification and a multi-ste
     name: "Personal Website",
     tagline: "The site you're looking at right now",
     year: "2025",
-    description: "Yes, this one. Built to feel like me: clean, direct, and a little unconventional. A horizontal carousel of slides instead of a scrolling page, animated routing between sections, and a design that tries to say something without saying too much. Built with React, TypeScript, Framer Motion, and Three.js.",
+    description: "This site. Built with React, TypeScript, Framer Motion, and Three.js.",
     language: "TypeScript / React / Framer Motion",
     languageColor: "#3178c6",
     stars: 4,

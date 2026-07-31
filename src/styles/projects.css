@@ -138,8 +138,11 @@
   transition: opacity 0.35s ease, padding-left 0.35s ease;
 }
 
-.pj-index:hover .pj-row:not(:hover) { opacity: 0.1; }
-.pj-row:hover { padding-left: 0.6rem; }
+/* All :hover styling is gated behind .pj--armed, which the page sets on
+   the first real mouse movement — a cursor merely parked over a row when
+   the page opens must not preselect it. */
+.pj--armed .pj-index:hover .pj-row:not(:hover) { opacity: 0.1; }
+.pj--armed .pj-row:hover { padding-left: 0.6rem; }
 
 .pj-row__num {
   font-size: 0.8rem;
@@ -159,19 +162,20 @@
   transition: color 0.3s ease, text-shadow 0.3s ease;
 }
 
-.pj-row:hover .pj-row__name {
+.pj--armed .pj-row:hover .pj-row__name {
   color: #fff;
   text-shadow: 0 0 42px rgba(124, 77, 222, 0.32);
 }
 
 .pj-row__tag {
-  margin-top: 0.45rem;
+  /* enough clearance that serif descenders (p, j, y) don't crowd the line */
+  margin-top: 0.8rem;
   font-size: clamp(0.85rem, 1.1vw, 1rem);
   color: rgba(var(--slide-2-fg-rgb), 0.55);
   transition: color 0.3s ease;
 }
 
-.pj-row:hover .pj-row__tag { color: rgba(var(--slide-2-fg-rgb), 0.78); }
+.pj--armed .pj-row:hover .pj-row__tag { color: rgba(var(--slide-2-fg-rgb), 0.78); }
 
 .pj-row__meta {
   display: grid;
@@ -194,7 +198,7 @@
   transition: opacity 0.3s ease, transform 0.3s ease;
 }
 
-.pj-row:hover .pj-row__open { opacity: 1; transform: translateX(0); }
+.pj--armed .pj-row:hover .pj-row__open { opacity: 1; transform: translateX(0); }
 
 /* while a case study is open, the index layer hides — the pixel
    backdrop and haze stay, so both screens share one room */
