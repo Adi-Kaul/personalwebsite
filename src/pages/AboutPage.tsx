@@ -4,6 +4,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import LandingBackLink from "../components/LandingBackLink";
 import ContourField from "../components/ContourField";
+import SilkGradient from "../components/SilkGradient";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -61,19 +62,19 @@ const interests = [
   {
     title: "Snowboarding",
     description:
-      "Growing up around Vancouver spoiled me with mountains to choose from; Cypress is still my favorite.",
+      "This is a photo of my favorite ski resort, Cypress Mountain in Vancouver.",
     imageSrc: "/images/interest-snowboarding.jpg"
   },
   {
     title: "Bouldering",
     description:
-      "I usually climb indoors, but this was my first time trying outdoor bouldering in Squamish.",
+      "I usually climb indoors, and occasionally climb outdoors in Squamish.",
     imageSrc: "/images/interest-bouldering.jpg"
   },
   {
     title: "Photography",
     description:
-      "This is a yellow eyelash viper I photographed at the San Diego Zoo. I shoot with a Nikon D5600.",
+      "This is a yellow eyelash viper I photographed at the San Diego Zoo.",
     imageSrc: "/images/interest-photography.jpg"
   }
 ];
@@ -159,6 +160,10 @@ export default function AboutPage() {
       gsap.to(".ab-orb--1", { xPercent: 9, yPercent: 12, rotation: 18, duration: 34, repeat: -1, yoyo: true, ease: "sine.inOut" });
       gsap.to(".ab-orb--2", { xPercent: -12, yPercent: -8, rotation: -14, duration: 28, repeat: -1, yoyo: true, ease: "sine.inOut" });
       gsap.to(".ab-orb--3", { xPercent: 7, yPercent: -10, scale: 1.12, duration: 40, repeat: -1, yoyo: true, ease: "sine.inOut" });
+      // Warm tints drift on their own longer cycles so they never sit still
+      // or sync up with the cool orbs.
+      gsap.to(".ab-orb--warm-1", { xPercent: 16, yPercent: -14, scale: 1.18, duration: 46, repeat: -1, yoyo: true, ease: "sine.inOut" });
+      gsap.to(".ab-orb--warm-2", { xPercent: -18, yPercent: 10, scale: 0.9, duration: 53, repeat: -1, yoyo: true, ease: "sine.inOut" });
 
       // --- Floating photo constellation ----------------------------------
       const cards = gsap.utils.toArray<HTMLElement>(".ab-card");
@@ -358,9 +363,14 @@ export default function AboutPage() {
       ref={mainRef}
     >
       <div className="ab-backdrop" aria-hidden="true">
+        {/* Same silk canvas (and same grain) as the landing's "Adi Kaul"
+            slide, so the two screens share one palette. */}
+        <SilkGradient className="silk-gradient ab-silk" slideDataValue="-1" />
         <span className="ab-orb ab-orb--1" />
         <span className="ab-orb ab-orb--2" />
         <span className="ab-orb ab-orb--3" />
+        <span className="ab-orb ab-orb--warm-1" />
+        <span className="ab-orb ab-orb--warm-2" />
         <ContourField />
         <span className="ab-vignette" />
         <span className="ab-grain" />
