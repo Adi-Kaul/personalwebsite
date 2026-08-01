@@ -10,7 +10,16 @@ interface UseSlideManagerResult {
   goToSlide: (index: number) => void;
 }
 
-const WHEEL_DEBOUNCE_MS = 60;
+// A trackpad flick keeps emitting momentum wheel events long after the fingers
+// lift, often past the end of the slide animation. Timing alone can't tell
+// momentum apart from a deliberate second swipe: a window long enough to
+// outlast momentum also swallows real swipes made while it is still decaying.
+// What does separate them is magnitude — momentum only ever decays, so a rise
+// after decay means the user is driving the trackpad again.
+const WHEEL_GESTURE_IDLE_MS = 200; // silence that ends a gesture outright
+const WHEEL_RESTART_RATIO = 2.5; // rise over the decay floor that reads as new input
+const WHEEL_MIN_DELTA = 2; // below this is trackpad jitter, not a swipe
+const WHEEL_DECAY_RATIO = 0.5; // fraction of peak under which we treat it as decaying
 const SWIPE_THRESHOLD_PX = 50;
 
 function clampIndex(index: number, slideCount: number) {
@@ -70,7 +79,11 @@ export function useSlideManager({ slideCount }: UseSlideManagerOptions): UseSlid
   const currentIndexRef = useRef(0);
   const isAnimatingRef = useRef(false);
   const touchStartXRef = useRef<number | null>(null);
-  const lastWheelAtRef = useRef(0);
+  const wheelGestureRef = useRef(false);
+  const wheelPeakRef = useRef(0);
+  const wheelFloorRef = useRef(0);
+  const wheelDecayedRef = useRef(false);
+  const wheelIdleTimerRef = useRef<number | null>(null);
   const animationTimeoutRef = useRef<number | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
 
@@ -207,13 +220,55 @@ export function useSlideManager({ slideCount }: UseSlideManagerOptions): UseSlid
     function handleWheel(event: WheelEvent) {
       event.preventDefault();
 
-      const now = window.performance.now();
-      if (now - lastWheelAtRef.current < WHEEL_DEBOUNCE_MS) {
+      const direction = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      const magnitude = Math.abs(direction);
+
+      // Any event, even an ignored one, postpones the end of the gesture.
+      if (wheelIdleTimerRef.current !== null) {
+        window.clearTimeout(wheelIdleTimerRef.current);
+      }
+      wheelIdleTimerRef.current = window.setTimeout(() => {
+        wheelGestureRef.current = false;
+        wheelIdleTimerRef.current = null;
+      }, WHEEL_GESTURE_IDLE_MS);
+
+      if (magnitude < WHEEL_MIN_DELTA) {
         return;
       }
 
-      lastWheelAtRef.current = now;
-      const direction = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      let startsGesture = false;
+      if (!wheelGestureRef.current) {
+        // First event after silence — always a real swipe, act immediately.
+        startsGesture = true;
+      } else if (magnitude >= wheelPeakRef.current) {
+        // Still ramping up to the peak of the current swipe: track the peak so
+        // the ramp itself is never mistaken for a restart.
+        wheelPeakRef.current = magnitude;
+        wheelFloorRef.current = magnitude;
+      } else {
+        wheelFloorRef.current = Math.min(wheelFloorRef.current, magnitude);
+        if (magnitude < wheelPeakRef.current * WHEEL_DECAY_RATIO) {
+          wheelDecayedRef.current = true;
+        }
+        // Momentum never re-accelerates, so a clear rise off the decay floor
+        // is the user swiping again while the old stream is still trailing.
+        if (wheelDecayedRef.current && magnitude > wheelFloorRef.current * WHEEL_RESTART_RATIO) {
+          startsGesture = true;
+        }
+      }
+
+      if (!startsGesture) {
+        return;
+      }
+
+      wheelGestureRef.current = true;
+      wheelPeakRef.current = magnitude;
+      wheelFloorRef.current = magnitude;
+      wheelDecayedRef.current = false;
+
+      if (isAnimatingRef.current) {
+        return;
+      }
 
       if (direction > 0) {
         animateTo(currentIndexRef.current + 1);
@@ -251,6 +306,10 @@ export function useSlideManager({ slideCount }: UseSlideManagerOptions): UseSlid
       container.removeEventListener("wheel", handleWheel);
       container.removeEventListener("touchstart", handleTouchStart);
       container.removeEventListener("touchend", handleTouchEnd);
+      if (wheelIdleTimerRef.current !== null) {
+        window.clearTimeout(wheelIdleTimerRef.current);
+        wheelIdleTimerRef.current = null;
+      }
     };
   }, [animateTo]);
 
