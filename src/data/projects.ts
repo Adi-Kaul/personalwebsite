@@ -180,14 +180,16 @@ Authentication runs through Firebase with email/OTP verification and a multi-ste
     forks: 1,
     topics: ["React", "TypeScript", "Framer Motion", "Vite", "Three.js", "React Router"],
     githubUrl: "https://github.com/Adi-Kaul/personalwebsite",
-    demoUrl: "https://adi-kaul.dev",
+    demoUrl: "https://adikaul.dev",
     media: "monitor",
     images: [
-      "/images/personalwebsite-1.png",
-      "/images/personalwebsite-2.png",
-      "/images/personalwebsite-3.png",
-      "/images/personalwebsite-4.png",
-      "/images/personalwebsite-5.png"
+      // JPEG, not PNG: these are screenshots of this site's own grainy silk
+      // gradient, which PNG cannot compress — they were 5-6 MB each.
+      "/images/personalwebsite-1.jpg",
+      "/images/personalwebsite-2.jpg",
+      "/images/personalwebsite-3.jpg",
+      "/images/personalwebsite-4.jpg",
+      "/images/personalwebsite-5.jpg"
     ],
     readme: `# Personal Website
 
